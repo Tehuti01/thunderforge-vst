@@ -37,8 +37,9 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
@@ -57,6 +58,41 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    juce::Array<juce::File> namFiles;
+    juce::Array<juce::File> irFiles;
+
+    class DirectoryScannerThread : public juce::Thread
+    {
+    public:
+        DirectoryScannerThread(const juce::String& threadName, const juce::File& rootDir, const juce::String& extension, std::function<void(juce::Array<juce::File>)> onComplete)
+            : juce::Thread(threadName), directory(rootDir), ext(extension), completionCallback(onComplete)
+        {}
+
+        void run() override
+        {
+            juce::Array<juce::File> foundFiles;
+            juce::RangedDirectoryIterator iter (directory, false, "*." + ext, juce::File::findFiles);
+            for (auto& file : iter)
+            {
+                if (threadShouldExit()) return;
+                foundFiles.add (file.getFile());
+            }
+
+            if (! threadShouldExit() && completionCallback)
+                completionCallback(foundFiles);
+        }
+
+    private:
+        juce::File directory;
+        juce::String ext;
+        std::function<void(juce::Array<juce::File>)> completionCallback;
+    };
+
+    std::unique_ptr<DirectoryScannerThread> namScannerThread;
+    std::unique_ptr<DirectoryScannerThread> irScannerThread;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
