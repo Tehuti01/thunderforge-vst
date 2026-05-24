@@ -56,7 +56,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -104,6 +104,10 @@ private:
     std::atomic<float> inputLevel { 0.0f };
     std::atomic<float> outputLevel { 0.0f };
     
+    // MIDI
+    juce::MidiKeyboardState keyboardState;
+    std::array<juce::RangedAudioParameter*, 10> midiParams;
+
     // 300x Modules
     std::unique_ptr<nam::DSP> namModule;
     juce::dsp::Convolution cabinetIR;
@@ -123,6 +127,10 @@ private:
     void performFFT();
 
 public:
+    std::vector<thunderforge::Preset> presets;
+    void loadPresetsFromDisk();
+    void savePresetsToDisk();
+
     void getNextFFTBlock (std::vector<float>& destData, float& peakHz)
     {
         std::lock_guard<std::mutex> lock (fftMutex);

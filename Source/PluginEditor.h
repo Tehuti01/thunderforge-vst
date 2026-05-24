@@ -39,6 +39,27 @@ private:
     juce::TextButton testNoteButton { "TEST NOTE" };
     juce::TextButton loadNAMButton { "LOAD AMP" };
     juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread (ThunderforgeAudioProcessorEditor& ownerEditor)
+            : juce::Thread ("FileScannerThread"), editor (ownerEditor) {}
+
+        void run() override;
+
+        std::vector<juce::File> namFiles;
+        std::vector<juce::File> irFiles;
+
+    private:
+        ThunderforgeAudioProcessorEditor& editor;
+    };
+
+    std::unique_ptr<FileScannerThread> scannerThread;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
