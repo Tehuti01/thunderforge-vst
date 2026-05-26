@@ -12,6 +12,19 @@ ThunderforgeAudioProcessor::ThunderforgeAudioProcessor()
 {
     testOsc.setFrequency (110.0f); // A2 string
     testOsc.initialise ([] (float x) { return std::sin (x) > 0.0 ? 0.3f : -0.3f; }); // Rect for harmonics
+
+    midiMappedParams[0] = apvts.getParameter("gate_threshold");
+    midiMappedParams[1] = apvts.getParameter("comp_threshold");
+    midiMappedParams[2] = apvts.getParameter("ts_drive");
+    midiMappedParams[3] = apvts.getParameter("eq_bass");
+    midiMappedParams[4] = apvts.getParameter("eq_mid");
+    midiMappedParams[5] = apvts.getParameter("eq_treble");
+    midiMappedParams[6] = apvts.getParameter("delay_mix");
+    midiMappedParams[7] = apvts.getParameter("reverb_mix");
+    midiMappedParams[8] = apvts.getParameter("output_gain");
+    midiMappedParams[9] = apvts.getParameter("stereo_width");
+
+    initializePresets();
 }
 
 ThunderforgeAudioProcessor::~ThunderforgeAudioProcessor() {}
@@ -66,6 +79,25 @@ void ThunderforgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
+
+    keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
+
+    for (const auto midiMessage : midiMessages)
+    {
+        auto message = midiMessage.getMessage();
+        if (message.isController())
+        {
+            int ccNumber = message.getControllerNumber();
+            if (ccNumber >= 1 && ccNumber <= 10)
+            {
+                float normalizedValue = message.getControllerValue() / 127.0f;
+                if (auto* param = midiMappedParams[ccNumber - 1])
+                {
+                    param->setValue(normalizedValue);
+                }
+            }
+        }
+    }
 
     // Update Parameters
     noiseGate.setParameters (*apvts.getRawParameterValue ("gate_threshold"),
@@ -142,7 +174,7 @@ void ThunderforgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     chorus.process (buffer);
 
     // Master Volume
-    float masterVolDb = *apvts.getRawParameterValue ("master_volume");
+    float masterVolDb = *apvts.getRawParameterValue ("output_gain");
     // --- CABINET IR ---
     bool cabinetBypass = *apvts.getRawParameterValue ("bypass_cabinet");
     if (!cabinetBypass)
@@ -322,6 +354,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ThunderforgeAudioProcessor::
     // Cabinet
     params.push_back (std::make_unique<juce::AudioParameterInt> ("cab_model", "Cab Model", 0, 255, 0));
     params.push_back (std::make_unique<juce::AudioParameterFloat> ("cab_mix", "Cab Mix", 0.0f, 100.0f, 100.0f));
+    params.push_back (std::make_unique<juce::AudioParameterBool> ("bypass_cabinet", "Cabinet Bypass", false));
 
     // Delay
     params.push_back (std::make_unique<juce::AudioParameterFloat> ("delay_time", "Delay Time", 1.0f, 2000.0f, 375.0f));
@@ -351,31 +384,92 @@ juce::AudioProcessorValueTreeState::ParameterLayout ThunderforgeAudioProcessor::
     return { params.begin(), params.end() };
 }
 
+void ThunderforgeAudioProcessor::initializePresets()
+{
+    juce::File appDataDir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Lukas Hansen Audio")
+        .getChildFile("LH Thunderforge");
+
+    if (!appDataDir.exists())
+        appDataDir.createDirectory();
+
+    juce::File presetFile = appDataDir.getChildFile("presets.json");
+
+    if (presetFile.existsAsFile())
+    {
+        auto jsonResult = juce::JSON::parse(presetFile);
+        if (jsonResult.isArray())
+        {
+            auto* array = jsonResult.getArray();
+            for (auto& var : *array)
+            {
+                if (var.isObject())
+                {
+                    auto* obj = var.getDynamicObject();
+                    thunderforge::Preset p;
+                    p.name = obj->getProperty("name").toString();
+                    p.drive = static_cast<float>(static_cast<double>(obj->getProperty("drive")));
+                    p.bass = static_cast<float>(static_cast<double>(obj->getProperty("bass")));
+                    p.mid = static_cast<float>(static_cast<double>(obj->getProperty("mid")));
+                    p.treble = static_cast<float>(static_cast<double>(obj->getProperty("treble")));
+                    p.presence = static_cast<float>(static_cast<double>(obj->getProperty("presence")));
+                    p.volume = static_cast<float>(static_cast<double>(obj->getProperty("volume")));
+                    loadedPresets.push_back(p);
+                }
+            }
+        }
+    }
+
+    // Fallback if JSON loading fails or file is missing
+    if (loadedPresets.size() < 5)
+    {
+        loadedPresets.clear();
+        loadedPresets.push_back({"BACK IN BLACK", 7.5f, 5.0f, 8.5f, 5.0f, 6.0f, -4.0f});
+        loadedPresets.push_back({"HIGHWAY TO HELL", 6.5f, 6.0f, 7.0f, 6.0f, 5.0f, -4.0f});
+        loadedPresets.push_back({"THUNDERSTRUCK", 8.5f, 8.0f, 6.0f, 8.0f, 7.0f, -2.0f});
+        loadedPresets.push_back({"HELLS BELLS", 4.5f, 5.0f, 8.0f, 3.0f, 2.0f, -1.0f});
+        loadedPresets.push_back({"YOU SHOOK ME", 6.0f, 4.0f, 7.5f, 7.0f, 6.0f, -3.0f});
+
+        // Try writing the default file
+        juce::DynamicObject::Ptr defaultArray = new juce::DynamicObject();
+        juce::var arrayVar(juce::Array<juce::var>{});
+        auto* arr = arrayVar.getArray();
+
+        for (const auto& p : loadedPresets)
+        {
+            juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+            obj->setProperty("name", p.name);
+            obj->setProperty("drive", p.drive);
+            obj->setProperty("bass", p.bass);
+            obj->setProperty("mid", p.mid);
+            obj->setProperty("treble", p.treble);
+            obj->setProperty("presence", p.presence);
+            obj->setProperty("volume", p.volume);
+            arr->add(juce::var(obj.get()));
+        }
+
+        presetFile.replaceWithText(juce::JSON::toString(arrayVar));
+    }
+}
+
 void ThunderforgeAudioProcessor::loadPreset (int index)
 {
-    struct P { float d, b, m, t, p, v; };
-    static const P acdc[] = {
-        { 7.5f, 5.0f, 8.5f, 5.0f, 6.0f, -4.0f }, // Back in Black
-        { 6.5f, 6.0f, 7.0f, 6.0f, 5.0f, -4.0f }, // Highway to Hell
-        { 8.5f, 8.0f, 6.0f, 8.0f, 7.0f, -2.0f }, // Thunderstruck
-        { 4.5f, 5.0f, 8.0f, 3.0f, 2.0f, -1.0f }, // Hells Bells
-        { 6.0f, 4.0f, 7.5f, 7.0f, 6.0f, -3.0f }  // Shook Me
-    };
-
-    if (index >= 0 && index < 5)
+    if (index >= 0 && index < (int)loadedPresets.size())
     {
+        const auto& p = loadedPresets[index];
+
         auto setParam = [this] (auto id, float val, float min, float max) {
             auto range = apvts.getParameterRange (id);
             float norm = (val - range.start) / (range.end - range.start);
             apvts.getParameter (id)->setValueNotifyingHost (norm);
         };
 
-        setParam ("ts_drive", acdc[index].d * 10.0f, 0.0f, 100.0f);
-        setParam ("eq_bass", acdc[index].b, 0.0f, 10.0f);
-        setParam ("eq_mid", acdc[index].m, 0.0f, 10.0f);
-        setParam ("eq_treble", acdc[index].t, 0.0f, 10.0f);
-        setParam ("eq_presence", acdc[index].p, 0.0f, 10.0f);
-        setParam ("master_volume", acdc[index].v, -60.0f, 12.0f);
+        setParam ("ts_drive", p.drive * 10.0f, 0.0f, 100.0f);
+        setParam ("eq_bass", p.bass, 0.0f, 10.0f);
+        setParam ("eq_mid", p.mid, 0.0f, 10.0f);
+        setParam ("eq_treble", p.treble, 0.0f, 10.0f);
+        setParam ("eq_presence", p.presence, 0.0f, 10.0f);
+        setParam ("output_gain", p.volume, -20.0f, 20.0f);
         
         currentPresetIndex = index;
     }
@@ -383,8 +477,7 @@ void ThunderforgeAudioProcessor::loadPreset (int index)
 
 juce::String ThunderforgeAudioProcessor::getPresetName (int index) const
 {
-    static const juce::String acdcNames[] = { "BACK IN BLACK", "HIGHWAY TO HELL", "THUNDERSTRUCK", "HELLS BELLS", "YOU SHOOK ME" };
-    if (index >= 0 && index < 5) return acdcNames[index];
+    if (index >= 0 && index < (int)loadedPresets.size()) return loadedPresets[index].name;
     return "USER PRESET";
 }
 

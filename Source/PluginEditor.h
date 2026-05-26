@@ -40,6 +40,14 @@ private:
     juce::TextButton loadNAMButton { "LOAD AMP" };
     juce::TextButton loadIRButton { "LOAD CAB" };
 
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+
+    juce::StringArray namFiles;
+    juce::StringArray irFiles;
+
+    void populateComboBoxes();
+
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
