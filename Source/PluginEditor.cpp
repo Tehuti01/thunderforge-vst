@@ -70,6 +70,34 @@ ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (Thunderforge
     addAndMakeVisible (loadNAMButton);
     addAndMakeVisible (loadIRButton);
 
+    addAndMakeVisible (namComboBox);
+    addAndMakeVisible (irComboBox);
+
+    namComboBox.setTextWhenNothingSelected("Select NAM Profile");
+    irComboBox.setTextWhenNothingSelected("Select Cabinet IR");
+
+    namComboBox.onChange = [this] {
+        int id = namComboBox.getSelectedId();
+        if (id > 0)
+        {
+            juce::File f(namFiles[id - 1]);
+            if (f.existsAsFile())
+                audioProcessor.loadNAMModel(f);
+        }
+    };
+
+    irComboBox.onChange = [this] {
+        int id = irComboBox.getSelectedId();
+        if (id > 0)
+        {
+            juce::File f(irFiles[id - 1]);
+            if (f.existsAsFile())
+                audioProcessor.loadCabinetIR(f);
+        }
+    };
+
+    populateComboBoxes();
+
     loadNAMButton.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
@@ -107,7 +135,11 @@ void ThunderforgeAudioProcessorEditor::paint (juce::Graphics& g)
     auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
     auto widthVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("stereo_width") / 200.0f;
     auto peak     = audioProcessor.getPeakLevel();
-    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005));
+
+    // Thermal Simulation (Tube Flicker)
+    float flicker = juce::Random::getSystemRandom().nextFloat() * 0.2f * driveVal;
+    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005)) + flicker;
+    glowAlpha = juce::jlimit (0.0f, 1.0f, (float)glowAlpha);
     
     auto area = getLocalBounds().toFloat().reduced (40);
     auto preampArea = area.removeFromLeft (140).reduced (10);
@@ -150,6 +182,59 @@ void ThunderforgeAudioProcessorEditor::paint (juce::Graphics& g)
     lookAndFeel.drawHeader (g, headerArea.toNearestInt(), "AeroTone");
 }
 
+void ThunderforgeAudioProcessorEditor::populateComboBoxes()
+{
+    juce::Thread::launch([sp = juce::Component::SafePointer<ThunderforgeAudioProcessorEditor>(this)]() {
+        juce::File docsDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+        juce::File namDir = docsDir.getChildFile("NAM Profiles");
+        juce::File irDir = docsDir.getChildFile("Impulse Responses");
+
+        juce::StringArray nFiles;
+        juce::StringArray iFiles;
+
+        if (namDir.isDirectory())
+        {
+            for (juce::RangedDirectoryIterator iter(namDir, false, "*.nam"); iter != juce::RangedDirectoryIterator(); ++iter)
+            {
+                if (juce::Thread::getCurrentThread()->threadShouldExit()) return;
+                nFiles.add(iter->getFile().getFullPathName());
+            }
+        }
+
+        if (irDir.isDirectory())
+        {
+            for (juce::RangedDirectoryIterator iter(irDir, false, "*.wav"); iter != juce::RangedDirectoryIterator(); ++iter)
+            {
+                if (juce::Thread::getCurrentThread()->threadShouldExit()) return;
+                iFiles.add(iter->getFile().getFullPathName());
+            }
+        }
+
+        juce::MessageManager::callAsync([sp, nFiles, iFiles]() {
+            if (sp != nullptr)
+            {
+                sp->namFiles = nFiles;
+                sp->irFiles = iFiles;
+
+                sp->namComboBox.clear();
+                sp->irComboBox.clear();
+
+                for (int i = 0; i < sp->namFiles.size(); ++i)
+                {
+                    juce::File f(sp->namFiles[i]);
+                    sp->namComboBox.addItem(f.getFileNameWithoutExtension(), i + 1);
+                }
+
+                for (int i = 0; i < sp->irFiles.size(); ++i)
+                {
+                    juce::File f(sp->irFiles[i]);
+                    sp->irComboBox.addItem(f.getFileNameWithoutExtension(), i + 1);
+                }
+            }
+        });
+    });
+}
+
 void ThunderforgeAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (30, 25);
@@ -168,7 +253,9 @@ void ThunderforgeAudioProcessorEditor::resized()
     // Snapshot Buttons
     auto buttonsArea = area.removeFromTop (30);
     loadNAMButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    namComboBox.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
     loadIRButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    irComboBox.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
 
     // LCD Layout
     lcd.setBounds (area.removeFromTop (220).reduced (10, 0).toNearestInt());
