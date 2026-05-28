@@ -70,6 +70,74 @@ ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (Thunderforge
     addAndMakeVisible (loadNAMButton);
     addAndMakeVisible (loadIRButton);
 
+    addAndMakeVisible (namComboBox);
+    addAndMakeVisible (irComboBox);
+
+    namComboBox.setTextWhenNothingSelected("Select NAM Model...");
+    irComboBox.setTextWhenNothingSelected("Select Cabinet IR...");
+
+    namComboBox.onChange = [this] {
+        int index = namComboBox.getSelectedItemIndex();
+        if (index >= 0 && index < namFiles.size())
+        {
+            audioProcessor.loadNAMModel(namFiles[index]);
+        }
+    };
+
+    irComboBox.onChange = [this] {
+        int index = irComboBox.getSelectedItemIndex();
+        if (index >= 0 && index < irFiles.size())
+        {
+            audioProcessor.loadCabinetIR(irFiles[index]);
+        }
+    };
+
+    // Background directory scanners
+
+    auto namDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("NAM Profiles");
+    auto irDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Impulse Responses");
+
+    if (namDir.isDirectory())
+    {
+        juce::Thread::launch([sp = safePointer, namDir]() {
+            juce::Array<juce::File> files;
+            for (const auto& entry : juce::RangedDirectoryIterator (namDir, false, "*.nam", juce::File::findFiles))
+            {
+                files.add(entry.getFile());
+            }
+            juce::MessageManager::callAsync([sp, files]() mutable {
+                if (sp != nullptr)
+                {
+                    sp->namFiles = files;
+                    sp->namComboBox.clear();
+                    for (int i = 0; i < files.size(); ++i)
+                        sp->namComboBox.addItem(files[i].getFileName(), i + 1);
+                }
+            });
+        });
+    }
+
+    if (irDir.isDirectory())
+    {
+        juce::Thread::launch([sp = safePointer, irDir]() {
+            juce::Array<juce::File> files;
+            for (const auto& entry : juce::RangedDirectoryIterator (irDir, false, "*.wav", juce::File::findFiles))
+            {
+                files.add(entry.getFile());
+            }
+            juce::MessageManager::callAsync([sp, files]() mutable {
+                if (sp != nullptr)
+                {
+                    sp->irFiles = files;
+                    sp->irComboBox.clear();
+                    for (int i = 0; i < files.size(); ++i)
+                        sp->irComboBox.addItem(files[i].getFileName(), i + 1);
+                }
+            });
+        });
+    }
+
+
     loadNAMButton.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
@@ -107,7 +175,10 @@ void ThunderforgeAudioProcessorEditor::paint (juce::Graphics& g)
     auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
     auto widthVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("stereo_width") / 200.0f;
     auto peak     = audioProcessor.getPeakLevel();
-    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005));
+
+    float flicker = juce::Random::getSystemRandom().nextFloat() * driveVal * 0.5f;
+    float glowAlphaRaw = static_cast<float>((driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f + flicker) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005)));
+    auto glowAlpha = juce::jlimit(0.0f, 1.0f, glowAlphaRaw);
     
     auto area = getLocalBounds().toFloat().reduced (40);
     auto preampArea = area.removeFromLeft (140).reduced (10);
@@ -165,10 +236,12 @@ void ThunderforgeAudioProcessorEditor::resized()
     // 2. Dynamics Section
     auto dynamicsArea = area.removeFromLeft (140);
     
-    // Snapshot Buttons
+    // Snapshot Buttons & Selectors
     auto buttonsArea = area.removeFromTop (30);
     loadNAMButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    namComboBox.setBounds (buttonsArea.removeFromLeft (200).reduced (2));
     loadIRButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    irComboBox.setBounds (buttonsArea.removeFromLeft (200).reduced (2));
 
     // LCD Layout
     lcd.setBounds (area.removeFromTop (220).reduced (10, 0).toNearestInt());
