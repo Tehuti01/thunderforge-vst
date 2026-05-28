@@ -40,6 +40,13 @@ private:
     juce::TextButton loadNAMButton { "LOAD AMP" };
     juce::TextButton loadIRButton { "LOAD CAB" };
 
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+    juce::Array<juce::File> namFiles;
+    juce::Array<juce::File> irFiles;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
