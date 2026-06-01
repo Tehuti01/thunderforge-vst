@@ -56,7 +56,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -116,8 +116,16 @@ private:
     juce::dsp::Oscillator<float> testOsc;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     
+    juce::MidiKeyboardState keyboardState;
+    std::array<juce::RangedAudioParameter*, 10> midiParams;
+
     bool isPlayingTestNote = false;
     int currentPresetIndex = 0;
+
+    juce::var cachedPresets;
+    juce::File presetFile;
+    void loadPresetsFromFile();
+    void savePresetsToFile();
     
     void pushNextSampleIntoFifo (float sample) noexcept;
     void performFFT();
