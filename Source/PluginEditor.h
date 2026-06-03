@@ -37,8 +37,16 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+
+    juce::ComboBox namComboBox { "NAM Model" };
+    juce::ComboBox irComboBox { "Cabinet IR" };
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer;
+
+    float lfoPhase = 0.0f;
+    juce::uint32 lastPaintTime = 0;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;

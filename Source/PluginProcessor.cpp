@@ -64,6 +64,38 @@ void ThunderforgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     auto totalNumInputChannels  = getTotalNumInputChannels();
     auto totalNumOutputChannels = getTotalNumOutputChannels();
 
+    keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
+
+    for (const auto metadata : midiMessages)
+    {
+        auto message = metadata.getMessage();
+        if (message.isController())
+        {
+            int cc = message.getControllerNumber();
+            float val = message.getControllerValue() / 127.0f;
+
+            juce::String paramID;
+            if (cc == 1) paramID = "gate_threshold";
+            else if (cc == 2) paramID = "comp_threshold";
+            else if (cc == 3) paramID = "ts_drive";
+            else if (cc == 4) paramID = "eq_bass";
+            else if (cc == 5) paramID = "eq_mid";
+            else if (cc == 6) paramID = "eq_treble";
+            else if (cc == 7) paramID = "delay_mix";
+            else if (cc == 8) paramID = "reverb_mix";
+            else if (cc == 9) paramID = "output_gain";
+            else if (cc == 10) paramID = "stereo_width";
+
+            if (paramID.isNotEmpty())
+            {
+                if (auto* param = apvts.getParameter(paramID))
+                {
+                    param->setValueNotifyingHost(val);
+                }
+            }
+        }
+    }
+
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
 
