@@ -30,6 +30,7 @@ public:
 
     // ... (standard methods)
     void loadPreset (int index);
+    void savePresets();
     void triggerTestNote (bool play);
     
     float getPeakLevel() const noexcept { return peakLevel.load(); }
@@ -56,7 +57,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -73,6 +74,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
+    juce::MidiKeyboardState keyboardState;
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     
     // DSP Modules
@@ -116,6 +118,8 @@ private:
     juce::dsp::Oscillator<float> testOsc;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     
+    juce::var cachedPresets;
+
     bool isPlayingTestNote = false;
     int currentPresetIndex = 0;
     
