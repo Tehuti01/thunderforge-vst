@@ -56,7 +56,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -107,6 +107,10 @@ private:
     // 300x Modules
     std::unique_ptr<nam::DSP> namModule;
     juce::dsp::Convolution cabinetIR;
+
+    // MIDI / APVTS
+    juce::MidiKeyboardState keyboardState;
+    std::array<juce::RangedAudioParameter*, 10> cachedParams;
     juce::String currentNAMName { "ELITE TUBE" };
     juce::String currentIRName { "4x12 V30" };
 
@@ -119,6 +123,10 @@ private:
     bool isPlayingTestNote = false;
     int currentPresetIndex = 0;
     
+    // Preset Vault
+    juce::var presetData;
+    void initPresets();
+
     void pushNextSampleIntoFifo (float sample) noexcept;
     void performFFT();
 

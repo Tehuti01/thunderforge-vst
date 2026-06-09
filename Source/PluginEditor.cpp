@@ -67,28 +67,40 @@ ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (Thunderforge
     // Set slider names for LookAndFeel logic
     gainKnob.setName ("Drive");
 
-    addAndMakeVisible (loadNAMButton);
-    addAndMakeVisible (loadIRButton);
+    addAndMakeVisible (namSelector);
+    addAndMakeVisible (irSelector);
 
-    loadNAMButton.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) audioProcessor.loadNAMModel (file);
-        });
+    namSelector.setTextWhenNothingSelected ("Select NAM...");
+    irSelector.setTextWhenNothingSelected ("Select IR...");
+
+    namSelector.onChange = [this] {
+        int id = namSelector.getSelectedId();
+        if (id > 0 && id <= (int)namFiles.size())
+        {
+            audioProcessor.loadNAMModel (namFiles[id - 1]);
+        }
     };
 
-    loadIRButton.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Select Cabinet IR...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) audioProcessor.loadCabinetIR (file);
-        });
+    irSelector.onChange = [this] {
+        int id = irSelector.getSelectedId();
+        if (id > 0 && id <= (int)irFiles.size())
+        {
+            audioProcessor.loadCabinetIR (irFiles[id - 1]);
+        }
     };
+
+    auto docsDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+    auto namDir = docsDir.getChildFile("NAM Profiles");
+    auto irDir = docsDir.getChildFile("Impulse Responses");
+
+    namScannerThread = std::make_unique<FileScannerThread>(this, namDir, "*.nam", namSelector, true);
+    irScannerThread = std::make_unique<FileScannerThread>(this, irDir, "*.wav", irSelector, false);
+
+    namScannerThread->startThread();
+    irScannerThread->startThread();
 
     setSize (1000, 650);
+    lastTime = juce::Time::getMillisecondCounterHiRes() * 0.001;
     startTimerHz (60);
 }
 
@@ -107,7 +119,7 @@ void ThunderforgeAudioProcessorEditor::paint (juce::Graphics& g)
     auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
     auto widthVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("stereo_width") / 200.0f;
     auto peak     = audioProcessor.getPeakLevel();
-    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005));
+    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (lfoPhase));
     
     auto area = getLocalBounds().toFloat().reduced (40);
     auto preampArea = area.removeFromLeft (140).reduced (10);
@@ -167,8 +179,8 @@ void ThunderforgeAudioProcessorEditor::resized()
     
     // Snapshot Buttons
     auto buttonsArea = area.removeFromTop (30);
-    loadNAMButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
-    loadIRButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    namSelector.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
+    irSelector.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
 
     // LCD Layout
     lcd.setBounds (area.removeFromTop (220).reduced (10, 0).toNearestInt());
@@ -223,6 +235,18 @@ void ThunderforgeAudioProcessorEditor::resized()
 
 void ThunderforgeAudioProcessorEditor::timerCallback()
 {
+    // Thermal Simulation (Tube Flicker) Phase Update
+    double currentTime = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    double delta = currentTime - lastTime;
+    lastTime = currentTime;
+
+    auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
+    // Base frequency + modulation from drive
+    float freq = 2.0f + driveVal * 15.0f;
+    lfoPhase += freq * (float)delta;
+
+    repaint();
+
     // Update Visualizer
     std::vector<float> fftBuffer;
     float peakHz = 0.0f;
