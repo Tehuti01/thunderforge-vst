@@ -12,6 +12,17 @@ ThunderforgeAudioProcessor::ThunderforgeAudioProcessor()
 {
     testOsc.setFrequency (110.0f); // A2 string
     testOsc.initialise ([] (float x) { return std::sin (x) > 0.0 ? 0.3f : -0.3f; }); // Rect for harmonics
+
+    cachedParams[0]  = apvts.getParameter ("gate_threshold");
+    cachedParams[1]  = apvts.getParameter ("comp_threshold");
+    cachedParams[2]  = apvts.getParameter ("ts_drive");
+    cachedParams[3]  = apvts.getParameter ("eq_bass");
+    cachedParams[4]  = apvts.getParameter ("eq_mid");
+    cachedParams[5]  = apvts.getParameter ("eq_treble");
+    cachedParams[6]  = apvts.getParameter ("delay_mix");
+    cachedParams[7]  = apvts.getParameter ("reverb_mix");
+    cachedParams[8]  = apvts.getParameter ("output_gain");
+    cachedParams[9]  = apvts.getParameter ("stereo_width");
 }
 
 ThunderforgeAudioProcessor::~ThunderforgeAudioProcessor() {}
@@ -66,6 +77,26 @@ void ThunderforgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
+
+    keyboardState.processNextMidiBuffer (midiMessages, 0, buffer.getNumSamples(), true);
+
+    for (const auto metadata : midiMessages)
+    {
+        auto msg = metadata.getMessage();
+        if (msg.isController())
+        {
+            int ccNum = msg.getControllerNumber();
+            if (ccNum >= 1 && ccNum <= 10)
+            {
+                int index = ccNum - 1;
+                if (cachedParams[index] != nullptr)
+                {
+                    float normalizedVal = msg.getControllerValue() / 127.0f;
+                    cachedParams[index]->setValueNotifyingHost (normalizedVal);
+                }
+            }
+        }
+    }
 
     // Update Parameters
     noiseGate.setParameters (*apvts.getRawParameterValue ("gate_threshold"),

@@ -37,8 +37,8 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox { "NAM Model" };
+    juce::ComboBox irComboBox { "Cabinet IR" };
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
@@ -57,6 +57,57 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    float lfoPhase = 0.0f;
+    float lastTimeMs = 0.0f;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread (juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorPtr, const juce::File& folder, const juce::String& pattern, bool isNAM)
+            : juce::Thread ("FileScanner"), editor (editorPtr), directory (folder), searchPattern (pattern), isNAMModel (isNAM)
+        {
+        }
+
+        void run() override
+        {
+            if (! directory.isDirectory())
+                return;
+
+            juce::Array<juce::File> files = directory.findChildFiles (juce::File::findFiles, true, searchPattern);
+            std::vector<juce::File> foundFiles;
+            for (auto& f : files)
+                foundFiles.push_back (f);
+
+            juce::MessageManager::callAsync ([sp = editor, foundFiles, isNAM = this->isNAMModel]() {
+                if (sp != nullptr)
+                {
+                    if (isNAM)
+                        sp->updateNAMFiles (foundFiles);
+                    else
+                        sp->updateIRFiles (foundFiles);
+                }
+            });
+        }
+
+    private:
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editor;
+        juce::File directory;
+        juce::String searchPattern;
+        bool isNAMModel;
+    };
+
+    std::unique_ptr<FileScannerThread> namScannerThread;
+    std::unique_ptr<FileScannerThread> irScannerThread;
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+public:
+    void updateNAMFiles (const std::vector<juce::File>& files);
+    void updateIRFiles (const std::vector<juce::File>& files);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
