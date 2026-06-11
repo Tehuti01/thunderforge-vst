@@ -37,12 +37,15 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
+
+    double lfoPhase = 0.0;
+    double lastTime = 0.0;
 
     using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<Attachment> gateAttachment;
@@ -57,6 +60,58 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread (juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorPtr)
+            : juce::Thread ("FileScannerThread"), editor (editorPtr) {}
+
+        ~FileScannerThread() override { stopThread (1000); }
+
+        void run() override
+        {
+            auto appDataDir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                                  .getChildFile ("Lukas Hansen Audio")
+                                  .getChildFile ("LH Thunderforge");
+
+            auto namDir = appDataDir.getChildFile ("NAM Profiles");
+            auto irDir = appDataDir.getChildFile ("Impulse Responses");
+
+            if (namDir.isDirectory())
+            {
+                auto namFilesArray = namDir.findChildFiles (juce::File::findFiles, true, "*.nam");
+                for (auto& f : namFilesArray) namFiles.push_back (f);
+            }
+
+            if (irDir.isDirectory())
+            {
+                auto irFilesArray = irDir.findChildFiles (juce::File::findFiles, true, "*.wav");
+                for (auto& f : irFilesArray) irFiles.push_back (f);
+            }
+
+            juce::MessageManager::callAsync ([sp = editor, n = namFiles, ir = irFiles]() {
+                if (sp != nullptr)
+                {
+                    sp->updateComboBoxes (n, ir);
+                }
+            });
+        }
+
+    private:
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editor;
+        std::vector<juce::File> namFiles;
+        std::vector<juce::File> irFiles;
+    };
+
+    std::unique_ptr<FileScannerThread> fileScannerThread;
+    std::vector<juce::File> foundNAMFiles;
+    std::vector<juce::File> foundIRFiles;
+
+public:
+    void updateComboBoxes (const std::vector<juce::File>& namFiles, const std::vector<juce::File>& irFiles);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
