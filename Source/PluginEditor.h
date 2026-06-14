@@ -4,6 +4,20 @@
 #include <lh_thunderforge/lh_thunderforge.h>
 #include "PluginProcessor.h"
 
+class FileScannerThread : public juce::Thread
+{
+public:
+    FileScannerThread(juce::Component::SafePointer<class ThunderforgeAudioProcessorEditor> editorSafePtr)
+        : juce::Thread("FileScannerThread"), editor(editorSafePtr) {}
+
+    ~FileScannerThread() override { stopThread(4000); }
+
+    void run() override;
+
+private:
+    juce::Component::SafePointer<class ThunderforgeAudioProcessorEditor> editor;
+};
+
 class ThunderforgeAudioProcessorEditor : public juce::AudioProcessorEditor, public juce::Timer
 {
 public:
@@ -37,8 +51,8 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
@@ -57,6 +71,17 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+    std::unique_ptr<FileScannerThread> fileScannerThread;
+
+    std::vector<juce::File> availableNAMFiles;
+    std::vector<juce::File> availableIRFiles;
+
+    friend class FileScannerThread;
+
+    float lfoPhase = 0.0f;
+    uint32_t lastTime = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
