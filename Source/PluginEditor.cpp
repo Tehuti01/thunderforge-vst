@@ -6,6 +6,7 @@
 ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (ThunderforgeAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
+    lastTimeMs = juce::Time::getMillisecondCounter();
     setLookAndFeel (&lookAndFeel);
 
     addAndMakeVisible (lcd);
@@ -67,26 +68,46 @@ ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (Thunderforge
     // Set slider names for LookAndFeel logic
     gainKnob.setName ("Drive");
 
-    addAndMakeVisible (loadNAMButton);
-    addAndMakeVisible (loadIRButton);
+    addAndMakeVisible (namSelector);
+    addAndMakeVisible (irSelector);
 
-    loadNAMButton.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) audioProcessor.loadNAMModel (file);
-        });
+    namSelector.setTextWhenNothingSelected("Select NAM Model...");
+    irSelector.setTextWhenNothingSelected("Select Cabinet IR...");
+
+    namSelector.onChange = [this] {
+        int id = namSelector.getSelectedId();
+        if (id == 999999) {
+            chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
+            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+            chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (file.existsAsFile()) audioProcessor.loadNAMModel (file);
+            });
+        } else if (id > 0 && id <= availableNAMFiles.size()) {
+            audioProcessor.loadNAMModel(availableNAMFiles[id - 1]);
+        }
     };
 
-    loadIRButton.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Select Cabinet IR...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) audioProcessor.loadCabinetIR (file);
-        });
+    irSelector.onChange = [this] {
+        int id = irSelector.getSelectedId();
+        if (id == 999999) {
+            chooser = std::make_unique<juce::FileChooser> ("Select Cabinet IR...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
+            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+            chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (file.existsAsFile()) audioProcessor.loadCabinetIR (file);
+            });
+        } else if (id > 0 && id <= availableIRFiles.size()) {
+            audioProcessor.loadCabinetIR(availableIRFiles[id - 1]);
+        }
     };
+
+    auto docsDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+    namScannerThread = std::make_unique<FileScannerThread>("NAM Scanner", this, docsDir.getChildFile("NAM Profiles"), "*.nam", true);
+    irScannerThread = std::make_unique<FileScannerThread>("IR Scanner", this, docsDir.getChildFile("Impulse Responses"), "*.wav", false);
+
+    namScannerThread->startThread();
+    irScannerThread->startThread();
 
     setSize (1000, 650);
     startTimerHz (60);
@@ -107,7 +128,16 @@ void ThunderforgeAudioProcessorEditor::paint (juce::Graphics& g)
     auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
     auto widthVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("stereo_width") / 200.0f;
     auto peak     = audioProcessor.getPeakLevel();
-    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005));
+
+    uint32_t nowMs = juce::Time::getMillisecondCounter();
+    float deltaSeconds = (nowMs - lastTimeMs) * 0.001f;
+    lastTimeMs = nowMs;
+
+    float freq = 2.0f + driveVal * 10.0f + peak * 5.0f;
+    lfoPhase += freq * deltaSeconds;
+    if (lfoPhase > juce::MathConstants<float>::twoPi) lfoPhase -= juce::MathConstants<float>::twoPi;
+
+    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (lfoPhase));
     
     auto area = getLocalBounds().toFloat().reduced (40);
     auto preampArea = area.removeFromLeft (140).reduced (10);
@@ -167,8 +197,8 @@ void ThunderforgeAudioProcessorEditor::resized()
     
     // Snapshot Buttons
     auto buttonsArea = area.removeFromTop (30);
-    loadNAMButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
-    loadIRButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    namSelector.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
+    irSelector.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
 
     // LCD Layout
     lcd.setBounds (area.removeFromTop (220).reduced (10, 0).toNearestInt());
@@ -250,4 +280,28 @@ void ThunderforgeAudioProcessorEditor::timerCallback()
 
     // Update Preset Label
     presetLabel.setText (audioProcessor.getPresetName (audioProcessor.getCurrentPresetIndex()), juce::dontSendNotification);
+}
+
+void ThunderforgeAudioProcessorEditor::updateFileList (const std::vector<juce::File>& files, bool isNAM)
+{
+    if (isNAM)
+    {
+        availableNAMFiles = files;
+        namSelector.clear();
+        int id = 1;
+        for (const auto& f : files)
+            namSelector.addItem (f.getFileNameWithoutExtension(), id++);
+        namSelector.addSeparator();
+        namSelector.addItem ("Browse...", 999999);
+    }
+    else
+    {
+        availableIRFiles = files;
+        irSelector.clear();
+        int id = 1;
+        for (const auto& f : files)
+            irSelector.addItem (f.getFileNameWithoutExtension(), id++);
+        irSelector.addSeparator();
+        irSelector.addItem ("Browse...", 999999);
+    }
 }
