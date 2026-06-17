@@ -37,8 +37,49 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+
+    juce::ComboBox namComboBox { "NAM Model" };
+    juce::ComboBox irComboBox { "Cabinet IR" };
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    class FileScannerThread : public juce::Thread {
+    public:
+        FileScannerThread(const juce::String& threadName, const juce::File& folderToScan, const juce::String& extensionPattern, std::function<void(std::vector<juce::File>)> onCompletion)
+            : Thread(threadName), folder(folderToScan), pattern(extensionPattern), callback(onCompletion) {}
+
+        ~FileScannerThread() override {
+            stopThread(2000);
+        }
+
+        void run() override {
+            std::vector<juce::File> foundFiles;
+            if (folder.isDirectory()) {
+                auto files = folder.findChildFiles(juce::File::findFiles, true, pattern);
+                for (auto f : files) {
+                    foundFiles.push_back(f);
+                }
+            }
+            if (callback && !threadShouldExit()) {
+                juce::MessageManager::callAsync([cb = callback, files = foundFiles]() { cb(files); });
+            }
+        }
+
+    private:
+        juce::File folder;
+        juce::String pattern;
+        std::function<void(std::vector<juce::File>)> callback;
+    };
+
+    std::unique_ptr<FileScannerThread> namScannerThread;
+    std::unique_ptr<FileScannerThread> irScannerThread;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+
+    // Thermal Simulation
+    float lfoPhase = 0.0f;
+    juce::uint32 lastFrameTime = 0;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
