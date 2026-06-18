@@ -37,12 +37,38 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread (juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorSafePtr)
+            : juce::Thread ("FileScannerThread"), safeEditor (editorSafePtr) {}
+
+        ~FileScannerThread() override { stopThread (1000); }
+
+        void run() override;
+
+    private:
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safeEditor;
+    };
+
+    std::unique_ptr<FileScannerThread> scannerThread;
+
+    void updateNAMComboBox (const std::vector<juce::File>& files);
+    void updateIRComboBox (const std::vector<juce::File>& files);
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
+
+    float lfoPhase = 0.0f;
+    uint32_t lastTime = juce::Time::getMillisecondCounter();
 
     using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<Attachment> gateAttachment;
