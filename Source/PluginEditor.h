@@ -37,8 +37,34 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox loadNAMButton;
+    juce::ComboBox loadIRButton;
+
+    // Background scanner thread
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread(juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> ed)
+            : juce::Thread("FileScannerThread"), editorSp(ed) {}
+
+        ~FileScannerThread() override { stopThread(1000); }
+
+        void run() override;
+
+    private:
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorSp;
+    };
+    std::unique_ptr<FileScannerThread> fileScannerThread;
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+public:
+    void populateComboBoxes(std::vector<juce::File> scannedNam, std::vector<juce::File> scannedIr);
+
+private:
+    float tubeLfoPhase = 0.0f;
+    uint32_t lastTime = 0;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
