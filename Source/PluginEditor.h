@@ -37,8 +37,60 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox { "LOAD AMP" };
+    juce::ComboBox irComboBox { "LOAD CAB" };
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread(juce::String name, juce::File directoryToScan, juce::String wildcard, juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorSafePointer, bool isNam)
+            : Thread(name), directory(directoryToScan), pattern(wildcard), editor(editorSafePointer), isNamMode(isNam) {}
+
+        ~FileScannerThread() override { stopThread(1000); }
+
+        void run() override
+        {
+            std::vector<juce::File> foundFiles;
+            juce::DirectoryIterator iter(directory, true, pattern);
+            while (iter.next())
+            {
+                if (threadShouldExit())
+                    return;
+                foundFiles.push_back(iter.getFile());
+            }
+
+            if (!threadShouldExit())
+            {
+                juce::MessageManager::callAsync([sp = editor, files = std::move(foundFiles), isNamMode = this->isNamMode]() {
+                    if (sp != nullptr)
+                    {
+                        if (isNamMode)
+                            sp->onNamFilesScanned(files);
+                        else
+                            sp->onIrFilesScanned(files);
+                    }
+                });
+            }
+        }
+
+    private:
+        juce::File directory;
+        juce::String pattern;
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editor;
+        bool isNamMode;
+    };
+
+    std::unique_ptr<FileScannerThread> namScannerThread;
+    std::unique_ptr<FileScannerThread> irScannerThread;
+
+    std::vector<juce::File> scannedNamFiles;
+    std::vector<juce::File> scannedIrFiles;
+
+    void onNamFilesScanned(const std::vector<juce::File>& files);
+    void onIrFilesScanned(const std::vector<juce::File>& files);
+
+    float lfoPhase = 0.0f;
+    uint32_t lastPaintTime = 0;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
