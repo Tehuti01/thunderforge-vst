@@ -37,8 +37,8 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
@@ -57,6 +57,57 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread(const juce::String& threadName, const juce::File& directory, const juce::String& wildcard, std::function<void(std::vector<juce::File>)> callback)
+            : juce::Thread(threadName), dirToScan(directory), searchWildcard(wildcard), onComplete(callback)
+        {
+        }
+
+        ~FileScannerThread() override
+        {
+            stopThread(1000);
+        }
+
+        void run() override
+        {
+            std::vector<juce::File> foundFiles;
+            if (dirToScan.isDirectory())
+            {
+                juce::DirectoryIterator iter(dirToScan, true, searchWildcard);
+                while (iter.next())
+                {
+                    if (threadShouldExit())
+                        return;
+                    foundFiles.push_back(iter.getFile());
+                }
+            }
+            if (!threadShouldExit() && onComplete)
+            {
+                juce::MessageManager::callAsync([cb = onComplete, files = foundFiles]() {
+                    cb(files);
+                });
+            }
+        }
+
+    private:
+        juce::File dirToScan;
+        juce::String searchWildcard;
+        std::function<void(std::vector<juce::File>)> onComplete;
+    };
+
+    std::unique_ptr<FileScannerThread> namScannerThread;
+    std::unique_ptr<FileScannerThread> irScannerThread;
+
+    float tubeLfoPhase = 0.0f;
+    double lastTime = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };

@@ -29,6 +29,7 @@ public:
     ~ThunderforgeAudioProcessor() override;
 
     // ... (standard methods)
+    void loadPresetsFromJSON();
     void loadPreset (int index);
     void triggerTestNote (bool play);
     
@@ -56,7 +57,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -73,6 +74,9 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
+    juce::MidiKeyboardState keyboardState;
+    std::array<juce::RangedAudioParameter*, 10> midiParams;
+
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     
     // DSP Modules
@@ -118,6 +122,7 @@ private:
     
     bool isPlayingTestNote = false;
     int currentPresetIndex = 0;
+    std::vector<thunderforge::Preset> presets;
     
     void pushNextSampleIntoFifo (float sample) noexcept;
     void performFFT();
