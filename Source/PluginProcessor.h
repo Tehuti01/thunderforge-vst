@@ -45,6 +45,8 @@ public:
 
     // 300x SNAPSHOT LOADING
     void loadNAMModel (const juce::File& file);
+    void savePreset (int index);
+    void loadPresetsFromJson();
     void loadCabinetIR (const juce::File& file);
     juce::String getLoadedNAMName() const { return currentNAMName; }
     juce::String getLoadedIRName() const { return currentIRName; }
@@ -56,7 +58,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -75,6 +77,9 @@ public:
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     
+    juce::MidiKeyboardState keyboardState;
+    std::array<juce::RangedAudioParameter*, 10> midiParams;
+
     // DSP Modules
     thunderforge::NoiseGate noiseGate;
     thunderforge::TubeScreamer tubeScreamer;
@@ -119,6 +124,8 @@ private:
     bool isPlayingTestNote = false;
     int currentPresetIndex = 0;
     
+    std::vector<thunderforge::Preset> presetsCache;
+
     void pushNextSampleIntoFifo (float sample) noexcept;
     void performFFT();
 
