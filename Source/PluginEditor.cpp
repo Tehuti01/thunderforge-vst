@@ -31,6 +31,67 @@ ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (Thunderforge
     presetLabel.setFont (juce::FontOptions().withName ("JetBrains Mono").withHeight (14.0f));
     presetLabel.setColour (juce::Label::textColourId, thunderforge::ThunderforgeLookAndFeel::aeroCyan);
 
+    addAndMakeVisible (namComboBox);
+    addAndMakeVisible (irComboBox);
+
+    namComboBox.setTextWhenNothingSelected ("Load NAM Model...");
+    irComboBox.setTextWhenNothingSelected ("Load Cabinet IR...");
+    namComboBox.setColour (juce::ComboBox::backgroundColourId, thunderforge::ThunderforgeLookAndFeel::aeroDark.brighter(0.05f));
+    irComboBox.setColour (juce::ComboBox::backgroundColourId, thunderforge::ThunderforgeLookAndFeel::aeroDark.brighter(0.05f));
+    namComboBox.setColour (juce::ComboBox::outlineColourId, thunderforge::ThunderforgeLookAndFeel::aeroCyan.withAlpha(0.5f));
+    irComboBox.setColour (juce::ComboBox::outlineColourId, thunderforge::ThunderforgeLookAndFeel::aeroCyan.withAlpha(0.5f));
+
+    scannerThread = std::make_unique<FileScannerThread> (
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> (this),
+        [this] (std::vector<juce::File>& nams, std::vector<juce::File>& irs) {
+            namFiles = std::move (nams);
+            irFiles = std::move (irs);
+
+            namComboBox.clear();
+            irComboBox.clear();
+
+            for (int i = 0; i < namFiles.size(); ++i)
+                namComboBox.addItem (namFiles[i].getFileNameWithoutExtension(), i + 1);
+            namComboBox.addSeparator();
+            namComboBox.addItem ("Browse...", 999999);
+
+            for (int i = 0; i < irFiles.size(); ++i)
+                irComboBox.addItem (irFiles[i].getFileNameWithoutExtension(), i + 1);
+            irComboBox.addSeparator();
+            irComboBox.addItem ("Browse...", 999999);
+        });
+    scannerThread->startThread();
+
+    namComboBox.onChange = [this] {
+        int id = namComboBox.getSelectedId();
+        if (id == 999999) {
+            chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this] (const juce::FileChooser& fc) {
+                    auto file = fc.getResult();
+                    if (file.existsAsFile()) audioProcessor.loadNAMModel (file);
+                    namComboBox.setSelectedId (0, juce::dontSendNotification);
+                });
+        } else if (id > 0 && id <= namFiles.size()) {
+            audioProcessor.loadNAMModel (namFiles[id - 1]);
+        }
+    };
+
+    irComboBox.onChange = [this] {
+        int id = irComboBox.getSelectedId();
+        if (id == 999999) {
+            chooser = std::make_unique<juce::FileChooser> ("Select Cabinet IR...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this] (const juce::FileChooser& fc) {
+                    auto file = fc.getResult();
+                    if (file.existsAsFile()) audioProcessor.loadCabinetIR (file);
+                    irComboBox.setSelectedId (0, juce::dontSendNotification);
+                });
+        } else if (id > 0 && id <= irFiles.size()) {
+            audioProcessor.loadCabinetIR (irFiles[id - 1]);
+        }
+    };
+
     prevButton.onClick = [this] {
         int nextIdx = (audioProcessor.getCurrentPresetIndex() + 4) % 5;
         audioProcessor.loadPreset (nextIdx);
@@ -67,26 +128,6 @@ ThunderforgeAudioProcessorEditor::ThunderforgeAudioProcessorEditor (Thunderforge
     // Set slider names for LookAndFeel logic
     gainKnob.setName ("Drive");
 
-    addAndMakeVisible (loadNAMButton);
-    addAndMakeVisible (loadIRButton);
-
-    loadNAMButton.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Select NAM Model...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.nam");
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) audioProcessor.loadNAMModel (file);
-        });
-    };
-
-    loadIRButton.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Select Cabinet IR...", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
-        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        chooser->launchAsync (flags, [this] (const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) audioProcessor.loadCabinetIR (file);
-        });
-    };
 
     setSize (1000, 650);
     startTimerHz (60);
@@ -107,7 +148,7 @@ void ThunderforgeAudioProcessorEditor::paint (juce::Graphics& g)
     auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
     auto widthVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("stereo_width") / 200.0f;
     auto peak     = audioProcessor.getPeakLevel();
-    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (juce::Time::getMillisecondCounterHiRes() * 0.005));
+    auto glowAlpha = (driveVal * 0.3f + peak * 0.2f + widthVal * 0.1f) * (0.8f + 0.2f * std::sin (lfoPhase));
     
     auto area = getLocalBounds().toFloat().reduced (40);
     auto preampArea = area.removeFromLeft (140).reduced (10);
@@ -167,8 +208,8 @@ void ThunderforgeAudioProcessorEditor::resized()
     
     // Snapshot Buttons
     auto buttonsArea = area.removeFromTop (30);
-    loadNAMButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
-    loadIRButton.setBounds (buttonsArea.removeFromLeft (100).reduced (2));
+    namComboBox.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
+    irComboBox.setBounds (buttonsArea.removeFromLeft (150).reduced (2));
 
     // LCD Layout
     lcd.setBounds (area.removeFromTop (220).reduced (10, 0).toNearestInt());
@@ -230,6 +271,14 @@ void ThunderforgeAudioProcessorEditor::timerCallback()
     
     if (! fftBuffer.empty())
         lcd.pushNextFFTData (fftBuffer, peakHz);
+
+    double currentTime = juce::Time::getMillisecondCounterHiRes();
+    double delta = currentTime - lastTime;
+    lastTime = currentTime;
+
+    auto driveVal = (float)*audioProcessor.getAPVTS().getRawParameterValue ("ts_drive") / 100.0f;
+    float freq = 0.001f + (driveVal * 0.008f); // Varies between 0.001 and 0.009
+    lfoPhase += freq * delta;
 
     // Update Knob Glows
     float level = audioProcessor.getPeakLevel();
