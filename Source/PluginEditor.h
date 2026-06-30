@@ -14,6 +14,8 @@ public:
     void resized() override;
     void timerCallback() override;
 
+    void updateComboBoxes (std::vector<juce::File> newNamFiles, std::vector<juce::File> newIrFiles);
+
 private:
     ThunderforgeAudioProcessor& audioProcessor;
 
@@ -37,12 +39,17 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox { "NAM Model" };
+    juce::ComboBox irComboBox { "Cabinet IR" };
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
+
+    float lfoPhase = 0.0f;
 
     using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<Attachment> gateAttachment;
@@ -57,6 +64,10 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer { this };
+
+    std::unique_ptr<juce::Thread> scannerThread;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
