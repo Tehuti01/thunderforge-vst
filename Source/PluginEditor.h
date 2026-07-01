@@ -37,8 +37,14 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namCombo;
+    juce::ComboBox irCombo;
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    double lastTimeMs = 0.0;
+    float lfoPhase = 0.0f;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
@@ -57,6 +63,55 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+public:
+    void updateFileLists(const std::vector<juce::File>& newNam, const std::vector<juce::File>& newIr);
+
+private:
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread(juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorPtr)
+            : juce::Thread("FileScannerThread"), safeEditor(editorPtr) {}
+
+        ~FileScannerThread() override { stopThread(4000); }
+
+        void run() override
+        {
+            auto userDocs = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+            auto namDir = userDocs.getChildFile("NAM Profiles");
+            auto irDir = userDocs.getChildFile("Impulse Responses");
+
+            std::vector<juce::File> tempNam;
+            std::vector<juce::File> tempIr;
+
+            if (namDir.isDirectory())
+            {
+                juce::DirectoryIterator iter(namDir, true, "*.nam");
+                while (iter.next() && !threadShouldExit())
+                    tempNam.push_back(iter.getFile());
+            }
+
+            if (irDir.isDirectory())
+            {
+                juce::DirectoryIterator iter(irDir, true, "*.wav");
+                while (iter.next() && !threadShouldExit())
+                    tempIr.push_back(iter.getFile());
+            }
+
+            if (threadShouldExit()) return;
+
+            juce::MessageManager::callAsync([sp = safeEditor, n = tempNam, i = tempIr]() {
+                if (sp != nullptr)
+                    sp->updateFileLists(n, i);
+            });
+        }
+    private:
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safeEditor;
+    };
+
+    std::unique_ptr<FileScannerThread> scannerThread;
+    juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> safePointer;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
