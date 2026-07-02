@@ -34,6 +34,9 @@ public:
     
     float getPeakLevel() const noexcept { return peakLevel.load(); }
     int getCurrentPresetIndex() const noexcept { return currentPresetIndex; }
+        std::vector<thunderforge::Preset> cachedPresets;
+    void loadPresetsFromDisk();
+    void savePresetsToDisk();
     juce::String getPresetName (int i) const;
     float getInputLevel() const noexcept { return inputLevel.load(); }
     float getOutputLevel() const noexcept { return outputLevel.load(); }
@@ -56,7 +59,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -71,6 +74,10 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
+
+    std::array<juce::RangedAudioParameter*, 10> midiParams;
+    juce::MidiKeyboardState keyboardState;
+
 
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
