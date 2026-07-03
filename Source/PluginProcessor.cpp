@@ -12,6 +12,17 @@ ThunderforgeAudioProcessor::ThunderforgeAudioProcessor()
 {
     testOsc.setFrequency (110.0f); // A2 string
     testOsc.initialise ([] (float x) { return std::sin (x) > 0.0 ? 0.3f : -0.3f; }); // Rect for harmonics
+
+    midiParams[0] = apvts.getParameter("gate_threshold");
+    midiParams[1] = apvts.getParameter("comp_threshold");
+    midiParams[2] = apvts.getParameter("ts_drive");
+    midiParams[3] = apvts.getParameter("eq_bass");
+    midiParams[4] = apvts.getParameter("eq_mid");
+    midiParams[5] = apvts.getParameter("eq_treble");
+    midiParams[6] = apvts.getParameter("delay_mix");
+    midiParams[7] = apvts.getParameter("reverb_mix");
+    midiParams[8] = apvts.getParameter("output_gain");
+    midiParams[9] = apvts.getParameter("stereo_width");
 }
 
 ThunderforgeAudioProcessor::~ThunderforgeAudioProcessor() {}
@@ -63,6 +74,26 @@ void ThunderforgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     juce::ScopedNoDenormals noDenormals;
     auto totalNumInputChannels  = getTotalNumInputChannels();
     auto totalNumOutputChannels = getTotalNumOutputChannels();
+
+    keyboardState.processNextMidiBuffer (midiMessages, 0, buffer.getNumSamples(), true);
+
+    for (const auto meta : midiMessages)
+    {
+        auto msg = meta.getMessage();
+        if (msg.isController())
+        {
+            int ccNumber = msg.getControllerNumber();
+            if (ccNumber >= 1 && ccNumber <= 10)
+            {
+                int index = ccNumber - 1;
+                if (midiParams[index] != nullptr)
+                {
+                    float normValue = msg.getControllerValue() / 127.0f;
+                    midiParams[index]->setValue(normValue);
+                }
+            }
+        }
+    }
 
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
@@ -375,7 +406,7 @@ void ThunderforgeAudioProcessor::loadPreset (int index)
         setParam ("eq_mid", acdc[index].m, 0.0f, 10.0f);
         setParam ("eq_treble", acdc[index].t, 0.0f, 10.0f);
         setParam ("eq_presence", acdc[index].p, 0.0f, 10.0f);
-        setParam ("master_volume", acdc[index].v, -60.0f, 12.0f);
+        setParam ("output_gain", acdc[index].v, -20.0f, 20.0f);
         
         currentPresetIndex = index;
     }
