@@ -37,12 +37,71 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
 
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread (const juce::String& threadName,
+                           juce::File searchDir,
+                           const juce::String& searchExt,
+                           juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorSafePtr,
+                           bool isNAM)
+            : Thread (threadName), dir (searchDir), ext (searchExt), editor (editorSafePtr), isNAMMode (isNAM)
+        {
+        }
+
+        ~FileScannerThread() override { stopThread(2000); }
+
+        void run() override
+        {
+            if (!dir.isDirectory())
+                return;
+
+            std::vector<juce::File> foundFiles;
+            juce::DirectoryIterator iter (dir, true, ext);
+
+            while (iter.next())
+            {
+                if (threadShouldExit()) return;
+                foundFiles.push_back (iter.getFile());
+            }
+
+            juce::MessageManager::callAsync ([sp = editor, files = std::move (foundFiles), namMode = isNAMMode]() mutable
+            {
+                if (sp != nullptr)
+                {
+                    if (namMode) sp->updateNAMList (std::move (files));
+                    else         sp->updateIRList (std::move (files));
+                }
+            });
+        }
+
+    private:
+        juce::File dir;
+        juce::String ext;
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editor;
+        bool isNAMMode;
+    };
+
+    std::unique_ptr<FileScannerThread> namScannerThread;
+    std::unique_ptr<FileScannerThread> irScannerThread;
+
+public:
+    void updateNAMList (std::vector<juce::File> files);
+    void updateIRList (std::vector<juce::File> files);
+
+private:
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
+
+    float lfoPhase = 0.0f;
+    uint32_t lastTime = 0;
 
     using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<Attachment> gateAttachment;
