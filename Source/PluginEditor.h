@@ -37,8 +37,54 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread (const juce::String& threadName, const juce::File& dirToScan, const juce::String& wildcard, juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorSafePtr, bool isNam)
+            : juce::Thread (threadName), dir (dirToScan), extPattern (wildcard), editor (editorSafePtr), isNamThread (isNam) {}
+
+        ~FileScannerThread() override { stopThread (1000); }
+
+        void run() override
+        {
+            std::vector<juce::File> foundFiles;
+            juce::DirectoryIterator iter (dir, true, extPattern);
+            while (iter.next())
+            {
+                if (threadShouldExit()) return;
+                foundFiles.push_back (iter.getFile());
+            }
+
+            juce::MessageManager::callAsync ([sp = editor, files = std::move (foundFiles), isNam = isNamThread] {
+                if (sp != nullptr)
+                {
+                    if (isNam) sp->onNamFilesScanned (files);
+                    else       sp->onIrFilesScanned (files);
+                }
+            });
+        }
+
+    private:
+        juce::File dir;
+        juce::String extPattern;
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editor;
+        bool isNamThread;
+    };
+
+    std::unique_ptr<FileScannerThread> namScannerThread;
+    std::unique_ptr<FileScannerThread> irScannerThread;
+
+    void onNamFilesScanned (const std::vector<juce::File>& files);
+    void onIrFilesScanned (const std::vector<juce::File>& files);
+
+    float lfoPhase = 0.0f;
+    double lastTimeMs = 0.0;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
