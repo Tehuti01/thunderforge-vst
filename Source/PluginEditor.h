@@ -37,8 +37,8 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
@@ -58,5 +58,16 @@ private:
     
     std::unique_ptr<juce::FileChooser> chooser;
 
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
+    float tubeFlickerPhase = 0.0f;
+
+    std::unique_ptr<juce::Thread> namScannerThread;
+    std::unique_ptr<juce::Thread> irScannerThread;
+
+public:
+    void onFilesScanned(std::vector<juce::File> files, bool isNAM);
+
+private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
