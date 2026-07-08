@@ -37,12 +37,17 @@ private:
     juce::TextButton nextButton { ">" };
     juce::Label presetLabel;
     juce::TextButton testNoteButton { "TEST NOTE" };
-    juce::TextButton loadNAMButton { "LOAD AMP" };
-    juce::TextButton loadIRButton { "LOAD CAB" };
+    juce::ComboBox namComboBox;
+    juce::ComboBox irComboBox;
+    std::vector<juce::File> namFiles;
+    std::vector<juce::File> irFiles;
 
     // 300x Metrics
     thunderforge::VU_Meter inputMeter;
     thunderforge::VU_Meter outputMeter;
+
+    float lfoPhase = 0.0f;
+    double lastTimeMs = 0.0;
 
     using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<Attachment> gateAttachment;
@@ -57,6 +62,17 @@ private:
     std::unique_ptr<Attachment> widthAttachment;
     
     std::unique_ptr<juce::FileChooser> chooser;
+
+    class FileScannerThread : public juce::Thread
+    {
+    public:
+        FileScannerThread(ThunderforgeAudioProcessorEditor* editor) : juce::Thread("FileScannerThread"), editorSafePointer(editor) {}
+        ~FileScannerThread() override { stopThread(4000); }
+        void run() override;
+    private:
+        juce::Component::SafePointer<ThunderforgeAudioProcessorEditor> editorSafePointer;
+    };
+    std::unique_ptr<FileScannerThread> fileScannerThread;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThunderforgeAudioProcessorEditor)
 };
